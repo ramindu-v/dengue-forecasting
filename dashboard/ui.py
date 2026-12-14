@@ -23,25 +23,47 @@ def bundle() -> Bundle:
     return _cached_bundle(key)
 
 
+def status_line(b: Bundle):
+    """Thin monospaced feed line shown at the top of every page; honest about how old the data is."""
+    age = data_age_weeks(b.latest)
+    stale = (f'<span class="cc-stale">▲ Feed <b>{age} weeks old</b>: the outlook shows what the model expected '
+             f'then, not a current forecast</span>') if age >= 4 else f'<span>Feed age <b>{age} wk</b></span>'
+    st.markdown(
+        f'<div class="cc-status"><span><i class="cc-live"></i>Dengue surveillance · Sri Lanka · '
+        f'<b>{b.fc.district.nunique()} health districts</b></span>'
+        f'<span>Data to week of <b>{b.latest:%d %b %Y}</b></span>'
+        f'<span>Outlook to <b>{b.fc.target_week.max():%d %b %Y}</b></span>{stale}</div>', unsafe_allow_html=True)
+
+
 def page_header(eyebrow: str, title: str, text: str = ""):
-    st.markdown(f'<div class="page-head"><div class="eyebrow">{eyebrow}</div><h1>{title}</h1>'
-                + (f"<p>{text}</p>" if text else "") + "</div>", unsafe_allow_html=True)
+    """Status line, then a mono eyebrow, a large title and a short lede. Resets the section numbering."""
+    st.session_state["_cc_section"] = 0
+    try:
+        status_line(bundle())
+    except DataError:
+        pass
+    st.markdown(f'<div class="page-head"><div class="cc-eyebrow">{eyebrow}</div><h1 class="cc-h1">{title}</h1>'
+                + (f'<p class="cc-lede">{text}</p>' if text else "") + "</div>", unsafe_allow_html=True)
 
 
 def card(title: str, sub: str | None = None):
-    st.markdown(f'<div class="card-title">{title}</div>' + (f'<div class="card-sub">{sub}</div>' if sub else ""),
-                unsafe_allow_html=True)
+    """Numbered section heading (hairline rule, mono index) in place of a card title."""
+    n = st.session_state.get("_cc_section", 0) + 1
+    st.session_state["_cc_section"] = n
+    st.markdown(f'<div class="cc-sec"><span class="ix">{n:02d}</span><b>{title}</b></div>'
+                + (f'<div class="cc-secsub">{sub}</div>' if sub else ""), unsafe_allow_html=True)
 
 
 def kpis(items: list[dict]):
-    """items: dicts with label, value, sub (optional), color (optional), good (bool)."""
+    """Readout strip. items: dicts with label, value, sub (optional), color (optional), good (bool)."""
     cells = []
     for it in items:
         style = f'style="--kc:{it["color"]}"' if it.get("color") else ""
-        sub_cls = "sub good" if it.get("good") else "sub"
-        cells.append(f'<div class="kpi" {style}><div class="label">{it["label"]}</div>'
-                     f'<div class="value">{it["value"]}</div><div class="{sub_cls}">{it.get("sub", "")}</div></div>')
-    st.markdown(f'<div class="kpis" style="--n:{len(items)}">' + "".join(cells) + "</div>", unsafe_allow_html=True)
+        cls = "v t" if it.get("good") else "v"
+        cells.append(f'<div {style}><div class="l">{it["label"]}</div>'
+                     f'<div class="{cls}">{it["value"]}</div><div class="d">{it.get("sub", "")}</div></div>')
+    st.markdown(f'<div class="cc-strip cc-kpis" style="--n:{len(items)}">' + "".join(cells) + "</div>",
+                unsafe_allow_html=True)
 
 
 def badge(level: str) -> str:
@@ -65,14 +87,9 @@ def warn(text: str):
 
 
 def staleness_notice(b: Bundle):
-    """Honest note when the latest reported week is old: the 'forecast' weeks may already be past."""
-    age = data_age_weeks(b.latest)
-    last_target = b.fc.target_week.max()
-    if age >= 4:
-        warn(f"<b>Surveillance data ends with the week of {b.latest:%d %b %Y}</b> ({age} weeks ago). "
-             f"Forecasts run to {last_target:%d %b %Y}, so they show what the model expected from that point; "
-             "they are not a current outlook. Re-run <code>fetch_dengue.py</code> and <code>train.py</code> "
-             "when newer reports are published.")
+    """Kept for the pages that call it. The data-age warning now lives in the status line at the top of
+    every page (see status_line), so nothing extra is drawn here."""
+    return None
 
 
 def risk_rows(tbl: pd.DataFrame) -> str:
@@ -92,6 +109,24 @@ def risk_rows(tbl: pd.DataFrame) -> str:
     return '<div class="dlist">' + "".join(rows) + "</div>"
 
 
+def threat_rows(tbl: pd.DataFrame, scroll: bool = False) -> str:
+    """Compact ranked rows for the homepage: alert glyph + label, name, ratio bar (tick = 1x usual upper), forecast."""
+    rows = []
+    for r in tbl.itertuples():
+        a = T.ALERT[r.alert]
+        ratio = r.ratio if pd.notna(r.ratio) else None
+        width = min((ratio or 0) / 2, 1) * 100
+        ratio_txt = f"{ratio:.1f}×" if ratio is not None else "n/a"
+        rows.append(
+            f'<div class="cc-row" title="{escape(r.name)}: {r.alert}, forecast {r.point:,.0f} '
+            f'(80%: {r.low:,.0f}–{r.high:,.0f})">'
+            f'<span class="g" style="color:{a["color"]}" aria-label="{r.alert}">{a["icon"]}</span>'
+            f'<span class="n">{escape(r.name)}<small>{ratio_txt} · {r.alert}</small></span>'
+            f'<span class="bar"><span style="width:{width:.0f}%;background:{a["color"]}"></span><i></i></span>'
+            f'<span class="v">{r.point:,.0f}</span></div>')
+    return f'<div class="cc-board{" scroll" if scroll else ""}">' + "".join(rows) + "</div>"
+
+
 def district_select(b: Bundle, key: str = "district", label: str = "District"):
     """District picker shared across pages (remembers the choice)."""
     options = b.districts
@@ -103,9 +138,9 @@ def district_select(b: Bundle, key: str = "district", label: str = "District"):
     return choice
 
 
-def horizon_control(key: str, default: int = 2, label: str = "Forecast horizon") -> int:
-    h = st.segmented_control(label, [1, 2, 3, 4], default=default, key=key,
-                             format_func=lambda x: f"{x} week{'s' if x > 1 else ''} ahead")
+def horizon_control(key: str, default: int = 2, label: str = "Forecast horizon", short: bool = False) -> int:
+    fmt = (lambda x: f"+{x} wk") if short else (lambda x: f"{x} week{'s' if x > 1 else ''} ahead")
+    h = st.segmented_control(label, [1, 2, 3, 4], default=default, key=key, format_func=fmt)
     return h or default
 
 
@@ -120,5 +155,5 @@ def footer():
                 'A portfolio project, not an official public-health tool.</div>', unsafe_allow_html=True)
 
 
-__all__ = ["bundle", "DataError", "page_header", "card", "kpis", "badge", "info", "warn", "staleness_notice",
-           "risk_rows", "district_select", "horizon_control", "plot", "footer"]
+__all__ = ["bundle", "DataError", "status_line", "page_header", "card", "kpis", "badge", "info", "warn", "staleness_notice",
+           "risk_rows", "threat_rows", "district_select", "horizon_control", "plot", "footer"]

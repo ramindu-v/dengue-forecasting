@@ -318,3 +318,80 @@ def importance(imp: pd.DataFrame, horizon: int, top: int = 12, height: int = 420
     fig.update_xaxes(tickformat=".0%", showgrid=True, gridcolor=T.GRID)
     fig.update_yaxes(showgrid=False)
     return fig
+
+
+# ----------------------------------------------------------------- command-centre homepage
+
+def command_map(tbl: pd.DataFrame, height: int = 700, zoom: float = 6.8, n_labels: int = 9) -> go.Figure:
+    """Large district map for the homepage: faint lat/lon graticule, haloed alert markers, named hotspots.
+    Same data and alert levels as risk_map; the legend is drawn in HTML next to the map (with counts)."""
+    fig = go.Figure()
+    grid = dict(mode="lines", line=dict(color="rgba(34,211,238,0.10)", width=1), hoverinfo="skip", showlegend=False)
+    for lat in range(6, 11):
+        fig.add_trace(go.Scattermap(lat=[lat, lat], lon=[78.5, 83.5], **grid))
+    for lon in range(79, 83):
+        fig.add_trace(go.Scattermap(lat=[5.0, 10.5], lon=[lon, lon], **grid))
+    size = 10 + 36 * np.sqrt(tbl.point.clip(lower=0) / max(tbl.point.max(), 1))
+    for level in reversed(T.ALERT_ORDER):           # High drawn last, on top
+        m = tbl.alert == level
+        if not m.any():
+            continue
+        a, d = T.ALERT[level], tbl[m]
+        fig.add_trace(go.Scattermap(lat=d.lat, lon=d.lon, mode="markers", hoverinfo="skip", showlegend=False,
+                                    marker=dict(size=size[m] * 1.9, color=a["color"], opacity=0.16)))
+        fig.add_trace(go.Scattermap(
+            lat=d.lat, lon=d.lon, mode="markers", name=level, showlegend=False,
+            marker=dict(size=size[m], color=a["color"], opacity=0.92),
+            customdata=np.c_[d.name, d.point, d.low, d.high, d.upper, d.cases_latest, d.ratio],
+            hovertemplate=("<b>%{customdata[0]}</b> · " + a["icon"] + " " + level +
+                           "<br>Forecast %{customdata[1]:,.0f} (80%: %{customdata[2]:,.0f}–%{customdata[3]:,.0f})"
+                           "<br>Usual upper level %{customdata[4]:,.0f} · %{customdata[6]:.1f}×"
+                           "<br>Latest week %{customdata[5]:,.0f}<extra></extra>")))
+    labels = tbl[tbl.alert == "High"].nlargest(n_labels, "point")
+    shift = (size[labels.index] / 2 + 3) * 360 / (512 * 2 ** zoom)
+    fig.add_trace(go.Scattermap(lat=labels.lat, lon=labels.lon + shift, mode="markers+text", text=labels.name,
+                                marker=dict(size=1, opacity=0), textposition="middle right",
+                                textfont=dict(color=T.INK, size=12), hoverinfo="skip", showlegend=False))
+    fig.update_layout(map=dict(style="carto-darkmatter-nolabels", center=dict(lat=7.82, lon=80.68), zoom=zoom),
+                      height=height, margin=dict(l=0, r=0, t=0, b=0), showlegend=False)
+    return fig
+
+
+def outbreak_timeline(nat: pd.DataFrame, above: pd.DataFrame, outlook: pd.DataFrame, latest: pd.Timestamp,
+                      n_districts: int, height: int = 460) -> go.Figure:
+    """National weekly cases with the endemic channel, the 1-4 week outlook (sum of district central
+    forecasts, no range: district ranges do not add up), and a strip counting districts above their
+    usual upper level each week."""
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.76, 0.24], vertical_spacing=0.06)
+    _band(fig, nat.week_start, nat.typical, nat.upper, T.CHANNEL_SOFT, "Usual range", row=1, col=1)
+    fig.add_trace(go.Scatter(x=nat.week_start, y=nat.upper, name="Usual upper level",
+                             line=dict(color=T.CHANNEL, width=1.1, dash="dot"),
+                             hovertemplate="Usual upper %{y:,.0f}<extra></extra>"), row=1, col=1)
+    fig.add_trace(go.Scatter(x=nat.week_start, y=nat.cases, name="Reported cases",
+                             line=dict(color=T.ACCENT, width=2.2), fill="tozeroy", fillcolor="rgba(45,212,191,0.07)",
+                             hovertemplate="Reported %{y:,.0f}<extra></extra>"), row=1, col=1)
+    last = nat[nat.week_start == latest].cases.iloc[0]
+    ox = pd.concat([pd.Series([latest]), outlook.target_week], ignore_index=True)
+    oy = pd.concat([pd.Series([last]), outlook.point], ignore_index=True)
+    fig.add_trace(go.Scatter(x=ox, y=oy, name="Outlook (sum of district forecasts)", mode="lines+markers",
+                             line=dict(color=T.ACCENT_2, width=2, dash="dash"),
+                             marker=dict(size=6, color=T.ACCENT_2, line=dict(width=0)),
+                             hovertemplate="Outlook %{y:,.0f}<extra></extra>"), row=1, col=1)
+    fig.add_vrect(x0=latest, x1=outlook.target_week.max() + pd.Timedelta(days=3),
+                  fillcolor="rgba(34,211,238,0.05)", line_width=0, row=1, col=1)
+    peak = nat.loc[nat.cases.idxmax()]
+    fig.add_annotation(x=peak.week_start, y=peak.cases, text=f"peak {peak.cases:,.0f} · {peak.week_start:%d %b %Y}",
+                       showarrow=True, arrowhead=0, arrowcolor=T.INK_3, ax=-70, ay=-6, xanchor="right",
+                       font=dict(color=T.INK, size=11), row=1, col=1)
+    colors = [f"rgba(239,90,91,{0.18 + 0.82 * min(v / max(n_districts * 0.6, 1), 1):.2f})" for v in above.n]
+    fig.add_trace(go.Bar(x=above.week_start, y=above.n, marker=dict(color=colors, line=dict(width=0)),
+                         name="Districts above usual upper level", showlegend=False,
+                         hovertemplate="%{y} of " + str(n_districts) + " districts above usual upper<extra></extra>"),
+                  row=2, col=1)
+    T.style(fig, height)
+    fig.update_layout(hovermode="x unified", bargap=0.15,
+                      legend=dict(orientation="h", y=1.04, yanchor="bottom", x=0, font=dict(size=11)))
+    fig.update_yaxes(title_text="Cases per week", rangemode="tozero", row=1, col=1)
+    fig.update_yaxes(title_text="Districts", range=[0, n_districts], dtick=13, row=2, col=1)
+    fig.update_xaxes(showgrid=True, gridcolor="rgba(22,34,58,0.6)", row=2, col=1)
+    return fig

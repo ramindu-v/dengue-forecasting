@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from decimal import ROUND_HALF_UP, Decimal
+
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -43,44 +45,112 @@ def _alert_summary(tbl: pd.DataFrame, target: pd.Timestamp):
 
 
 # =========================================================================== Overview
+def _pct(x: float) -> str:
+    """Whole-percent label rounding halves up (24.5 -> 25), unlike Python's round-half-to-even."""
+    return str(int(Decimal(str(x)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)))
+
+
 def overview():
+    """Homepage: command-centre layout (status line, large district map, situation readouts, timeline)."""
     b = ui.bundle()
     m = b.metrics
-    ui.page_header("Sri Lanka · dengue surveillance", "Dengue early-warning overview",
-                   f"Weekly dengue cases forecast 1–4 weeks ahead for all {m['data']['districts']} health districts, "
-                   "with alerts when a district is heading above its usual level for the season.")
-    ui.staleness_notice(b)
-
     nat = b.national.sort_values("week_start")
     last, prev = nat.iloc[-1], nat.iloc[-2]
-    tbl = D.risk_table(b.fc, b.coords, HEADLINE_H)
-    n_high, n_elev = int((tbl.alert == "High").sum()), int((tbl.alert == "Elevated").sum())
-    wow = (last.cases / prev.cases - 1) * 100 if prev.cases else 0
+    n_dist = int(m["data"]["districts"])
     gains = m["improvement_vs_naive_pct"]
-    ui.kpis([
-        {"label": f"Reported cases, week of {last.week_start:%d %b %Y}", "value": f"{last.cases:,.0f}",
-         "sub": f"{wow:+.0f}% vs previous week · usual upper {last.upper:,.0f}", "color": T.INK_2},
-        {"label": f"High-alert districts ({HEADLINE_H} wks ahead)", "value": n_high,
-         "sub": f"week of {tbl.target_week.iloc[0]:%d %b %Y}", "color": T.ALERT["High"]["color"]},
-        {"label": f"Elevated districts ({HEADLINE_H} wks ahead)", "value": n_elev,
-         "sub": f"{len(tbl) - n_high - n_elev} within usual range", "color": T.ALERT["Elevated"]["color"]},
-        {"label": "Lower error than naive (backtest)",
-         "value": f"{min(gains.values()):.0f}–{max(gains.values()):.0f}%",
-         "sub": f"MAE, 1–4 weeks ahead · {m['test_years'][0]}–{m['test_years'][-1]}", "good": True},
-    ])
+    t0, t1 = m["test_years"][0], m["test_years"][-1]
 
-    c1, c2 = st.columns([1.55, 1], gap="medium")
-    with c1, st.container(border=True):
-        ui.card("National weekly cases, last 3 years",
-                "All districts combined, against the usual range for the time of year "
-                "(median to 75th percentile of the same weeks in the previous 5 years)")
-        ui.plot(C.national_trend(nat[nat.week_start > b.latest - pd.DateOffset(years=3)], height=380))
-    with c2, st.container(border=True):
-        ui.card(f"Priority districts · {HEADLINE_H} weeks ahead",
-                "Forecast cases with 80% range; the bar's tick marks 1× the usual upper level")
-        st.markdown(ui.risk_rows(tbl.head(6)), unsafe_allow_html=True)
+    st.session_state["_cc_section"] = 0
+    ui.status_line(b)
+
+    left, right = st.columns([1.62, 1], gap="large")
+    with left:
+        st.markdown('<div class="cc-eyebrow">Outbreak intelligence · weekly</div>'
+                    '<div class="cc-title">Sri Lanka dengue<br><em>outbreak intelligence</em></div>'
+                    f'<p class="cc-lede">Reported cases and a 1–4 week forecast for every health district, '
+                    f'with an alert when a district is heading above its usual level for the season. '
+                    f'Backtested on {t0}–{t1}: {_pct(min(gains.values()))}–{_pct(max(gains.values()))}% lower error '
+                    f'than assuming next week equals this week.</p>', unsafe_allow_html=True)
+        h = ui.horizon_control("home_h", HEADLINE_H, label="Outlook horizon (weeks after the latest data)", short=True)
+        tbl = D.risk_table(b.fc, b.coords, h)
+        target = tbl.target_week.iloc[0]
+        counts = tbl.alert.value_counts()
+        st.markdown(f'<div class="cc-maplabel"><span>01 · District threat map</span>'
+                    f'<span>Outlook for week of <b>{target:%d %b %Y}</b></span></div>', unsafe_allow_html=True)
+        with st.container(key="cc_map"):
+            ui.plot(C.command_map(tbl, height=700))
+        legend = "".join(
+            f'<span><i style="background:{T.ALERT[lv]["color"]}"></i>{T.ALERT[lv]["icon"]} {lv} '
+            f'<span class="k">{int(counts.get(lv, 0))}</span></span>'
+            for lv in ("High", "Elevated", "Normal") )
+        st.markdown(f'<div class="cc-legend">{legend}<span class="k">Marker area = forecast cases · '
+                    f'names on high-alert districts · High = central forecast at least 1.5× the usual upper level</span></div>', unsafe_allow_html=True)
+
+    with right, st.container(key="cc_side"):
+        n_high, n_elev = int(counts.get("High", 0)), int(counts.get("Elevated", 0))
+        wow = (last.cases / prev.cases - 1) * 100 if prev.cases else 0
+        yr = last.week_start.year
+        ytd = nat[nat.week_start.dt.year == yr].cases.sum()
+        st.markdown(
+            f'<div class="cc-side"><div class="cc-sec"><span class="ix">02</span><b>Situation</b>'
+            f'<span class="r">{h} wk outlook</span></div>'
+            f'<div class="cc-big"><span class="num" style="color:{T.ALERT["High"]["color"]}">{n_high}</span>'
+            f'<span class="txt">of {n_dist} districts on<br>high alert<small>week of {target:%d %b %Y} · '
+            f'{n_elev} more elevated</small></span></div>'
+            f'<div class="cc-reads">'
+            f'<div class="cc-read"><div class="l">Reported · {last.week_start:%d %b}</div>'
+            f'<div class="v">{last.cases:,.0f}</div><div class="d">{wow:+.0f}% on previous week</div></div>'
+            f'<div class="cc-read"><div class="l">vs usual upper level</div>'
+            f'<div class="v">{last.cases / last.upper:.1f}×</div><div class="d">usual upper {last.upper:,.0f}</div></div>'
+            f'<div class="cc-read"><div class="l">{yr} to date</div><div class="v">{ytd:,.0f}</div>'
+            f'<div class="d">reported cases, {nat[nat.week_start.dt.year == yr].shape[0]} weeks</div></div>'
+            f'<div class="cc-read"><div class="l">{yr} peak week</div>'
+            f'<div class="v">{nat[nat.week_start.dt.year == yr].cases.max():,.0f}</div>'
+            f'<div class="d">week of {nat.loc[nat[nat.week_start.dt.year == yr].cases.idxmax()].week_start:%d %b}</div></div>'
+            f'</div>'
+            f'<div class="cc-sec"><span class="ix">03</span><b>Threat board</b><span class="r">forecast · ×usual</span></div>'
+            f'{ui.threat_rows(tbl.head(9))}'
+            f'<div class="cc-more">{len(tbl) - 9} more districts on the risk page · bar tick = 1× usual upper level</div>'
+            f'</div>', unsafe_allow_html=True)
         if "risk" in PAGE_OBJECTS:
-            st.page_link(PAGE_OBJECTS["risk"], label="All districts on the risk map →")
+            st.page_link(PAGE_OBJECTS["risk"], label="Open the full risk view →")
+
+    # ---- outbreak timeline
+    st.markdown('<div class="cc-gap"></div><div class="cc-sec"><span class="ix">04</span><b>Outbreak timeline</b>'
+                '<span class="s">National weekly cases against the usual range for the season (median–75th pct of the same '
+                'weeks in the previous 5 years)</span></div>', unsafe_allow_html=True)
+    since = b.latest - pd.DateOffset(years=3)
+    hist = b.hist[b.hist.week_start > since]
+    above = (hist.assign(a=hist.upper.notna() & (hist.cases > hist.upper))
+             .groupby("week_start").a.sum().rename("n").reset_index())
+    outlook = b.fc.groupby("target_week", as_index=False).point.sum()
+    ui.plot(C.outbreak_timeline(nat[nat.week_start > since], above, outlook, b.latest, n_dist, height=470))
+    st.markdown('<div class="note">Lower strip: how many districts reported more cases than their usual upper level '
+                'that week. Dashed line: the sum of the district central forecasts (no range is shown, because '
+                'district ranges do not add up to a national range).</div>', unsafe_allow_html=True)
+
+    # ---- model readouts
+    live = m.get("live_check", {})
+    lg = live.get("improvement_vs_naive_pct", {})
+    al = m["alerts"][f"h{HEADLINE_H}"]
+    cells = [
+        ("Backtest error vs naive", f"−{_pct(min(gains.values()))} to −{_pct(max(gains.values()))}%",
+         f"MAE, 1–4 weeks ahead, {t0}–{t1}", True),
+        ("80% ranges, coverage", f"{m['interval_coverage_80'] * 100:.1f}%",
+         f"calibrated on 2019–2021 (raw {m['interval_coverage_80_raw'] * 100:.1f}%)", False),
+        (f"Alert F1 · {HEADLINE_H} wks ahead", f"{al['model']['f1']:.2f}",
+         f"naive {al['naive']['f1']:.2f} · recall {al['model']['recall']:.2f}", False),
+    ]
+    if lg:
+        cells.append((f"{live.get('year', '')} out-of-sample", f"−{_pct(min(lg.values()))} to −{_pct(max(lg.values()))}%",
+                      f"error vs naive, first {live.get('weeks', '')} weeks", True))
+    st.markdown('<div class="cc-gap"></div><div class="cc-sec"><span class="ix">05</span><b>Model readout</b>'
+                '<span class="s">LightGBM, one global model per horizon</span></div><div class="cc-strip">' +
+                "".join(f'<div><div class="l">{l}</div><div class="v{" t" if t else ""}">{v}</div>'
+                        f'<div class="d">{d}</div></div>' for l, v, d, t in cells) + "</div>",
+                unsafe_allow_html=True)
+    if "performance" in PAGE_OBJECTS:
+        st.page_link(PAGE_OBJECTS["performance"], label="How the model was tested →")
 
 
 # =========================================================================== National
@@ -251,14 +321,16 @@ def risk():
     h = ui.horizon_control("risk_h", HEADLINE_H)
     tbl = D.risk_table(b.fc, b.coords, h)
     _alert_summary(tbl, tbl.target_week.iloc[0])
-    c1, c2 = st.columns([1.45, 1], gap="medium")
+    c1, c2 = st.columns([1.6, 1], gap="large")
     with c1, st.container(border=True):
-        ui.card("Risk map", "Bubble area = forecast cases · colour and legend symbol = alert level · "
-                            "names on the 8 largest. Drag to pan, double-click to zoom.")
-        ui.plot(C.risk_map(tbl))
+        ui.card("District threat map", "Marker area = forecast cases · colour and symbol = alert level · "
+                            "names on high-alert districts. Drag to pan, double-click to zoom.")
+        with st.container(key="cc_map"):
+            ui.plot(C.command_map(tbl, height=680))
     with c2, st.container(border=True):
-        ui.card("All districts", "Sorted by alert level, then forecast size")
-        st.markdown(ui.risk_rows(tbl), unsafe_allow_html=True)
+        ui.card("Threat board · all districts", "Sorted by alert level, then forecast size · "
+                "bar tick = 1× usual upper level")
+        st.markdown(ui.threat_rows(tbl, scroll=True), unsafe_allow_html=True)
 
     al = b.metrics["alerts"][f"h{h}"]
     with st.expander("How the alerts work, and how reliable they were"):

@@ -142,7 +142,13 @@ def test_app_entry_point_runs():
     at.run()
     assert not at.exception, [e.value for e in at.exception]
     text = " ".join(m.value for m in at.markdown)
-    assert "Dengue early-warning overview" in text and "Data to week of" in text
+    assert "outbreak intelligence" in text and "Data to week of" in text
+    # Homepage figures come straight from the outputs: high-alert count (2 weeks ahead) and year-to-date total.
+    b = DD.load_bundle()
+    tbl = DD.risk_table(b.fc, b.coords, 2)
+    nat = b.national
+    ytd = nat[nat.week_start.dt.year == b.latest.year].cases.sum()
+    assert f'>{int((tbl.alert == "High").sum())}</span>' in text and f"{ytd:,.0f}" in text
 
 
 PAGE_SCRIPT = """
@@ -182,8 +188,9 @@ def test_horizon_switch_changes_risk_page(b):
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_string(PAGE_SCRIPT.format(root=str(DD.ROOT), page="risk"), default_timeout=90)
     at.run()
-    week = {h: f"{b.fc[b.fc.horizon == h].target_week.iloc[0]:%d %b %Y}" for h in (2, 4)}
+    week = {h: f"for the week of {b.fc[b.fc.horizon == h].target_week.iloc[0]:%d %b %Y}" for h in (2, 4)}
     assert any(week[2] in m.value for m in at.markdown)
+    assert not any(week[4] in m.value for m in at.markdown)
     at.session_state["risk_h"] = 4
     at.run()
     assert not at.exception
