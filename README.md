@@ -72,7 +72,7 @@ Screenshots are taken from the running app with the outputs in this repo (data t
 **Data quality.** `fetch_dengue.py` runs automatic checks after each download and prints weeks that look
 like reporting problems (a week identical to the previous one in every district; the national total
 collapsing below 40% of the previous week). Confirmed problems are listed with a reason in
-[`data/quality_exclusions.csv`](data/quality_exclusions.csv). In the November 2026 source update, the last
+[`data/quality_exclusions.csv`](data/quality_exclusions.csv). In the source update of 8 November 2026 (denguedatahub commit `6fd04ff`, the version used here), the last
 four weeks (15 Aug – 5 Sep 2026) were excluded: the national total fell to 39% of the previous week and
 never recovered (Gampaha 567 → 48, Kandy 288 → 10), and the final week had implausible values (Matale 139,
 Kilinochchi 101 vs Colombo 11). Earlier quirks, such as one-week dips around the April New Year holidays,
@@ -81,7 +81,8 @@ week. A single missing district-week (Puttalam) is interpolated.
 
 ![Weekly cases](images/national_trend.png)
 
-Dengue has **two peaks a year**, following the south-west (May–Sep) and north-east (Dec–Feb) monsoons:
+Dengue has **two seasons a year**: cases are highest in June–August, after the south-west monsoon rains
+(May–September), and in December–February, during the north-east monsoon:
 
 ![Seasonality](images/seasonality.png)
 
@@ -143,9 +144,9 @@ is what minimises absolute error.
 | 3 | 15.07 | 14.50 | 3.8% |
 | 4 | 16.33 | 15.75 | 3.6% |
 
-After removing each district's seasonal pattern, rain is most strongly linked to cases about
-**8–9 weeks later**. The link is weak week to week (correlation about 0.07), which is why weather adds only a
-few percent of accuracy:
+After removing each district's usual seasonal pattern from both rainfall and cases, rain is most strongly
+linked to cases **9 weeks later** (pooled correlation r = 0.068; 0.060 at 8 weeks). The link is weak week to
+week, which is why weather adds only a few percent of accuracy:
 
 ![Rain lag](images/rain_lag.png)
 
@@ -166,6 +167,11 @@ upper level 86–93% of the time.
 the first 32 weeks of a very large epidemic year, the model's error was **10–25% lower than naive**
 (1–4 weeks ahead) and the calibrated ranges covered 76% of outcomes. Errors are larger in absolute terms
 because case counts were much higher.
+
+Two backtest examples, 4 weeks ahead, with the calibrated 80% ranges (the same district-years as the first
+version of this project). In Kandy 2024 the model clearly beats naive; in Colombo 2023 it is about level with
+naive (error 111 vs 109 cases a week). 2023 was the hardest test year for every method; over all four test years
+Colombo's 4-week error is 58 vs 67 for naive:
 
 ![Forecast vs actual](images/forecast_vs_actual.png)
 
@@ -225,12 +231,13 @@ because case counts were much higher.
 ├── train.py                 # full pipeline -> outputs/ and models/
 ├── fetch_dengue.py          # downloads case data + quality checks
 ├── fetch_weather.py         # downloads NASA POWER weather per district
+├── make_figures.py          # the static README charts, in the dashboard's style, from outputs/
 ├── Dengue_Forecasting.ipynb # analysis notebook: EDA, data quality, backtest, alerts, conclusions
 ├── data/                    # dengue_weekly.csv, weather_daily.csv, district_coords.csv, quality_exclusions.csv
 ├── outputs/                 # backtest.csv, live_check.csv, metrics.json, forecast_latest.csv, ...
 ├── models/                  # final LightGBM models (one file per horizon, with calibration settings)
 ├── images/                  # figures and screenshots for this README
-└── tests/                   # 52 tests: leakage, baselines, calibration, alerts, outputs, every chart and page
+└── tests/                   # 56 tests: leakage, baselines, calibration, alerts, outputs, charts, pages, README figures
 ```
 
 ## Run it
@@ -250,9 +257,11 @@ To refresh the data and retrain (about 5 minutes):
 python fetch_dengue.py      # latest case data; review any quality warnings it prints
 python fetch_weather.py     # NASA POWER weather up to today (~1 min)
 python train.py             # validation, backtest, 2026 check, final models -> outputs/
+python make_figures.py      # README charts from the new outputs -> images/
 ```
 
-`python train.py --fast` skips the slower with/without-weather comparison.
+`python train.py --fast` skips the slower with/without-weather comparison. Run `make_figures.py` after the
+notebook too: the notebook saves its own light-theme versions of the same four image files.
 
 ## Reproducibility
 

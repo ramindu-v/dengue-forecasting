@@ -190,15 +190,14 @@ def test_horizon_switch_changes_risk_page(b):
     assert any(week[4] in m.value for m in at.markdown)
 
 
-def test_app_shows_setup_screen_when_outputs_missing(tmp_path):
+def test_app_shows_setup_screen_when_outputs_missing(tmp_path, monkeypatch):
     """Error state: with no outputs the app explains how to create them instead of crashing."""
     from streamlit.testing.v1 import AppTest
+    # AppTest runs in this process, so redirect the outputs folder here; monkeypatch restores it afterwards.
+    monkeypatch.setattr(DD, "OUT", tmp_path)
     script = f"""
 import sys, runpy
 sys.path.insert(0, {str(DD.ROOT)!r})
-from pathlib import Path
-import dashboard.data as DD
-DD.OUT = Path({str(tmp_path)!r})
 import dashboard.ui as UI
 UI._cached_bundle.clear()
 runpy.run_path({str(DD.ROOT / "app.py")!r}, run_name="__main__")
