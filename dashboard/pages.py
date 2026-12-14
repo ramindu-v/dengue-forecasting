@@ -41,7 +41,11 @@ def _alert_summary(tbl: pd.DataFrame, target: pd.Timestamp):
     else:
         a = T.ALERT["Normal"]
         msg = f"<b>All districts within their usual range</b> for the week of {target:%d %b %Y}."
-    ui.banner(msg, a["color"], a["soft"], a["text"], a["icon"])
+    c = tbl.alert.value_counts()
+    nums = "".join(f'<div style="--c:{T.ALERT[lv]["color"]}"><b>{int(c.get(lv, 0))}</b>'
+                   f'<span>{T.ALERT[lv]["icon"]} {lv}</span></div>' for lv in ("High", "Elevated", "Normal"))
+    st.markdown(f'<div class="cc-alert" style="--c:{a["color"]}"><div class="nums">{nums}</div>'
+                f'<div class="msg" style="color:{a["text"]}">{msg}</div></div>', unsafe_allow_html=True)
 
 
 # =========================================================================== Overview
@@ -75,42 +79,51 @@ def overview():
         tbl = D.risk_table(b.fc, b.coords, h)
         target = tbl.target_week.iloc[0]
         counts = tbl.alert.value_counts()
-        st.markdown(f'<div class="cc-maplabel"><span>01 · District threat map</span>'
-                    f'<span>Outlook for week of <b>{target:%d %b %Y}</b></span></div>', unsafe_allow_html=True)
+        n_high, n_elev = int(counts.get("High", 0)), int(counts.get("Elevated", 0))
         with st.container(key="cc_map"):
-            ui.plot(C.command_map(tbl, height=700))
-        legend = "".join(
-            f'<span><i style="background:{T.ALERT[lv]["color"]}"></i>{T.ALERT[lv]["icon"]} {lv} '
-            f'<span class="k">{int(counts.get(lv, 0))}</span></span>'
-            for lv in ("High", "Elevated", "Normal") )
-        st.markdown(f'<div class="cc-legend">{legend}<span class="k">Marker area = forecast cases · '
-                    f'names on high-alert districts · High = central forecast at least 1.5× the usual upper level</span></div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="cc-mapbar"><span><b class="ix">01</b> District threat map</span>'
+                        f'<span>Outlook · week of <b>{target:%d %b %Y}</b> · +{h} wk</span></div>',
+                        unsafe_allow_html=True)
+            ui.plot(C.command_map(tbl, height=680))
+            legend = "".join(
+                f'<span><i style="background:{T.ALERT[lv]["color"]}"></i>{T.ALERT[lv]["icon"]} {lv} '
+                f'<b>{int(counts.get(lv, 0))}</b></span>'
+                for lv in ("High", "Elevated", "Normal"))
+            st.markdown(f'<div class="cc-mapfoot"><div class="cc-legend">{legend}</div>'
+                        f'<div class="k">Marker area = forecast cases · names show the central forecast · '
+                        f'High = central forecast at least 1.5× the usual upper level</div></div>',
+                        unsafe_allow_html=True)
 
     with right, st.container(key="cc_side"):
-        n_high, n_elev = int(counts.get("High", 0)), int(counts.get("Elevated", 0))
         wow = (last.cases / prev.cases - 1) * 100 if prev.cases else 0
         yr = last.week_start.year
         ytd = nat[nat.week_start.dt.year == yr].cases.sum()
+        recent = nat.tail(26)
         st.markdown(
             f'<div class="cc-side"><div class="cc-sec"><span class="ix">02</span><b>Situation</b>'
-            f'<span class="r">{h} wk outlook</span></div>'
+            f'<span class="r">+{h} wk outlook</span></div>'
             f'<div class="cc-big"><span class="num" style="color:{T.ALERT["High"]["color"]}">{n_high}</span>'
             f'<span class="txt">of {n_dist} districts on<br>high alert<small>week of {target:%d %b %Y} · '
             f'{n_elev} more elevated</small></span></div>'
+            f'{ui.alert_strip(tbl)}'
+            f'<div class="cc-trend"><div class="l"><span>National · 26 wks</span>'
+            f'<span>--- usual upper</span></div>{ui.sparkline(recent.cases, recent.upper)}</div>'
             f'<div class="cc-reads">'
             f'<div class="cc-read"><div class="l">Reported · {last.week_start:%d %b}</div>'
             f'<div class="v">{last.cases:,.0f}</div><div class="d">{wow:+.0f}% on previous week</div></div>'
             f'<div class="cc-read"><div class="l">vs usual upper level</div>'
-            f'<div class="v">{last.cases / last.upper:.1f}×</div><div class="d">usual upper {last.upper:,.0f}</div></div>'
+            f'<div class="v" style="color:{T.ALERT["High"]["text"] if last.cases > last.upper else T.INK}">'
+            f'{last.cases / last.upper:.1f}×</div><div class="d">usual upper {last.upper:,.0f}</div></div>'
             f'<div class="cc-read"><div class="l">{yr} to date</div><div class="v">{ytd:,.0f}</div>'
             f'<div class="d">reported cases, {nat[nat.week_start.dt.year == yr].shape[0]} weeks</div></div>'
             f'<div class="cc-read"><div class="l">{yr} peak week</div>'
             f'<div class="v">{nat[nat.week_start.dt.year == yr].cases.max():,.0f}</div>'
             f'<div class="d">week of {nat.loc[nat[nat.week_start.dt.year == yr].cases.idxmax()].week_start:%d %b}</div></div>'
             f'</div>'
-            f'<div class="cc-sec"><span class="ix">03</span><b>Threat board</b><span class="r">forecast · ×usual</span></div>'
-            f'{ui.threat_rows(tbl.head(9))}'
-            f'<div class="cc-more">{len(tbl) - 9} more districts on the risk page · bar tick = 1× usual upper level</div>'
+            f'<div class="cc-sec"><span class="ix">03</span><b>Threat board</b><span class="r">forecast</span></div>'
+            f'{ui.threat_rows(tbl.head(8), counts=counts)}'
+            f'<div class="cc-more">Right number = central forecast; small = ratio to usual upper level and 80% range. '
+            f'Bar ticks at 1× and 1.5× (High). {len(tbl) - 8} more districts on the risk page.</div>'
             f'</div>', unsafe_allow_html=True)
         if "risk" in PAGE_OBJECTS:
             st.page_link(PAGE_OBJECTS["risk"], label="Open the full risk view →")
@@ -324,13 +337,16 @@ def risk():
     c1, c2 = st.columns([1.6, 1], gap="large")
     with c1, st.container(border=True):
         ui.card("District threat map", "Marker area = forecast cases · colour and symbol = alert level · "
-                            "names on high-alert districts. Drag to pan, double-click to zoom.")
+                            "high-alert districts named with their central forecast. Drag to pan, double-click to zoom.")
         with st.container(key="cc_map"):
-            ui.plot(C.command_map(tbl, height=680))
+            st.markdown(f'<div class="cc-mapbar"><span><b class="ix">MAP</b> {len(tbl)} districts</span>'
+                        f'<span>Week of <b>{tbl.target_week.iloc[0]:%d %b %Y}</b> · +{h} wk</span></div>',
+                        unsafe_allow_html=True)
+            ui.plot(C.command_map(tbl, height=660))
     with c2, st.container(border=True):
         ui.card("Threat board · all districts", "Sorted by alert level, then forecast size · "
-                "bar tick = 1× usual upper level")
-        st.markdown(ui.threat_rows(tbl, scroll=True), unsafe_allow_html=True)
+                "small = ratio to usual upper level and 80% range · bar ticks at 1× and 1.5× (High)")
+        st.markdown(ui.alert_strip(tbl) + ui.threat_rows(tbl, scroll=True), unsafe_allow_html=True)
 
     al = b.metrics["alerts"][f"h{h}"]
     with st.expander("How the alerts work, and how reliable they were"):

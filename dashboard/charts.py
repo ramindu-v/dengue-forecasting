@@ -207,7 +207,7 @@ def year_heatmap(totals: pd.DataFrame, height: int = 640) -> go.Figure:
                       ticktext=[f"{v:,}" for v in ticks], tickfont=dict(color=T.INK_2), outlinewidth=0,
                       thickness=10)))
     T.style(fig, height, legend=False)
-    fig.update_xaxes(showline=False, ticks="", tickangle=0, dtick=2)
+    fig.update_xaxes(showline=False, ticks="", tickangle=0, nticks=8)
     fig.update_yaxes(gridcolor="rgba(0,0,0,0)")
     return fig
 
@@ -323,37 +323,48 @@ def importance(imp: pd.DataFrame, horizon: int, top: int = 12, height: int = 420
 # ----------------------------------------------------------------- command-centre homepage
 
 def command_map(tbl: pd.DataFrame, height: int = 700, zoom: float = 6.8, n_labels: int = 9) -> go.Figure:
-    """Large district map for the homepage: faint lat/lon graticule, haloed alert markers, named hotspots.
-    Same data and alert levels as risk_map; the legend is drawn in HTML next to the map (with counts)."""
+    """Central district map: faint 1° lat/lon graticule, alert markers in three tiers of emphasis
+    (High: halo + outer ring; Elevated: halo; Normal: plain), each core separated from the halo by a dark ring,
+    and the high-alert districts named with their central forecast. Same data and alert levels as risk_map;
+    the legend is drawn in HTML around the map (with counts)."""
     fig = go.Figure()
-    grid = dict(mode="lines", line=dict(color="rgba(34,211,238,0.10)", width=1), hoverinfo="skip", showlegend=False)
+    grid = dict(mode="lines", line=dict(color="rgba(34,211,238,0.09)", width=1), hoverinfo="skip", showlegend=False)
     for lat in range(6, 11):
-        fig.add_trace(go.Scattermap(lat=[lat, lat], lon=[78.5, 83.5], **grid))
+        fig.add_trace(go.Scattermap(lat=[lat, lat], lon=[77.5, 84.5], **grid))
     for lon in range(79, 83):
-        fig.add_trace(go.Scattermap(lat=[5.0, 10.5], lon=[lon, lon], **grid))
-    size = 10 + 36 * np.sqrt(tbl.point.clip(lower=0) / max(tbl.point.max(), 1))
+        fig.add_trace(go.Scattermap(lat=[4.5, 11.0], lon=[lon, lon], **grid))
+    size = 9 + 34 * np.sqrt(tbl.point.clip(lower=0) / max(tbl.point.max(), 1))
+    tiers = {"High": (2.7, 0.07, 1.75, 0.20), "Elevated": (None, 0, 1.6, 0.14), "Normal": (None, 0, None, 0),
+             "Unknown": (None, 0, None, 0)}
     for level in reversed(T.ALERT_ORDER):           # High drawn last, on top
         m = tbl.alert == level
         if not m.any():
             continue
-        a, d = T.ALERT[level], tbl[m]
+        a, d, s_ = T.ALERT[level], tbl[m], size[m]
+        outer, o_op, halo, h_op = tiers[level]
+        for mult, op in ((outer, o_op), (halo, h_op)):
+            if mult:
+                fig.add_trace(go.Scattermap(lat=d.lat, lon=d.lon, mode="markers", hoverinfo="skip", showlegend=False,
+                                            marker=dict(size=s_ * mult, color=a["color"], opacity=op)))
         fig.add_trace(go.Scattermap(lat=d.lat, lon=d.lon, mode="markers", hoverinfo="skip", showlegend=False,
-                                    marker=dict(size=size[m] * 1.9, color=a["color"], opacity=0.16)))
+                                    marker=dict(size=s_ + 4, color="#05090F", opacity=0.9)))
         fig.add_trace(go.Scattermap(
             lat=d.lat, lon=d.lon, mode="markers", name=level, showlegend=False,
-            marker=dict(size=size[m], color=a["color"], opacity=0.92),
+            marker=dict(size=s_, color=a["color"], opacity=1.0 if level == "High" else 0.9 if level == "Elevated" else 0.7),
             customdata=np.c_[d.name, d.point, d.low, d.high, d.upper, d.cases_latest, d.ratio],
             hovertemplate=("<b>%{customdata[0]}</b> · " + a["icon"] + " " + level +
                            "<br>Forecast %{customdata[1]:,.0f} (80%: %{customdata[2]:,.0f}–%{customdata[3]:,.0f})"
                            "<br>Usual upper level %{customdata[4]:,.0f} · %{customdata[6]:.1f}×"
                            "<br>Latest week %{customdata[5]:,.0f}<extra></extra>")))
     labels = tbl[tbl.alert == "High"].nlargest(n_labels, "point")
-    shift = (size[labels.index] / 2 + 3) * 360 / (512 * 2 ** zoom)
-    fig.add_trace(go.Scattermap(lat=labels.lat, lon=labels.lon + shift, mode="markers+text", text=labels.name,
+    shift = (size[labels.index] / 2 + 4) * 360 / (512 * 2 ** zoom)
+    fig.add_trace(go.Scattermap(lat=labels.lat, lon=labels.lon + shift, mode="markers+text",
+                                text=[f"{n}  {v:,.0f}" for n, v in zip(labels.name, labels.point)],
                                 marker=dict(size=1, opacity=0), textposition="middle right",
                                 textfont=dict(color=T.INK, size=12), hoverinfo="skip", showlegend=False))
     fig.update_layout(map=dict(style="carto-darkmatter-nolabels", center=dict(lat=7.82, lon=80.68), zoom=zoom),
-                      height=height, margin=dict(l=0, r=0, t=0, b=0), showlegend=False)
+                      height=height, margin=dict(l=0, r=0, t=0, b=0), showlegend=False,
+                      hoverlabel=dict(bgcolor="#0B1324", bordercolor=T.ALERT["High"]["color"]))
     return fig
 
 

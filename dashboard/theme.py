@@ -261,5 +261,95 @@ section[data-testid="stSidebar"] [data-testid="stNavSectionHeader"] {{ font-fami
     .cc-strip > div:nth-child(n+3) {{ border-top:1px solid {LINE}; }}
     .cc-status {{ font-size:.6rem; letter-spacing:.08em; }} .cc-status span {{ white-space:normal; }}
     .cc-maplabel {{ flex-direction:column; gap:2px; }} }}
+/* ---------- instrument layer: identity, depth, emphasis ---------- */
+.stApp {{ background:
+    radial-gradient(1200px 560px at 100% -12%, rgba(34,211,238,.075), transparent 60%),
+    radial-gradient(900px 480px at -10% 0%, rgba(45,212,191,.05), transparent 60%),
+    linear-gradient(rgba(148,163,184,.022) 1px, transparent 1px) 0 0 / 100% 56px,
+    linear-gradient(90deg, rgba(148,163,184,.022) 1px, transparent 1px) 0 0 / 56px 100%, {PAGE}; }}
+.cc-eyebrow::before {{ content:""; display:inline-block; width:22px; height:1px; background:{ACCENT};
+    vertical-align:middle; margin:0 10px 2px 0; }}
+.cc-h1, .cc-title {{ text-wrap:balance; }}
+.cc-lede {{ text-wrap:pretty; }}
+.cc-sec .ix {{ border:1px solid rgba(45,212,191,.35); background:rgba(45,212,191,.07); padding:1px 6px;
+    border-radius:3px; font-size:.62rem; letter-spacing:.08em; }}
+.cc-sec {{ border-bottom-color:{LINE}; }}
+/* framed instrument panels: hairline frame, accent corner marks, layered surface */
+.st-key-cc_map, .st-key-cc_side {{
+    --cm: rgba(45,212,191,.6);
+    background:
+      linear-gradient(var(--cm),var(--cm)) top left / 12px 1px no-repeat,
+      linear-gradient(var(--cm),var(--cm)) top left / 1px 12px no-repeat,
+      linear-gradient(var(--cm),var(--cm)) top right / 12px 1px no-repeat,
+      linear-gradient(var(--cm),var(--cm)) top right / 1px 12px no-repeat,
+      linear-gradient(var(--cm),var(--cm)) bottom left / 12px 1px no-repeat,
+      linear-gradient(var(--cm),var(--cm)) bottom left / 1px 12px no-repeat,
+      linear-gradient(var(--cm),var(--cm)) bottom right / 12px 1px no-repeat,
+      linear-gradient(var(--cm),var(--cm)) bottom right / 1px 12px no-repeat,
+      linear-gradient(180deg, rgba(15,25,45,.92) 0%, rgba(8,13,25,.96) 100%) !important;
+    border:1px solid {LINE} !important; border-radius:3px !important;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 30px 70px -40px rgba(0,0,0,.9),
+                0 0 0 1px rgba(34,211,238,.025) !important; }}
+.st-key-cc_map {{ gap:0 !important; padding:0 !important; overflow:hidden; }}
+.st-key-cc_map [data-testid="stMarkdownContainer"] {{ margin-bottom:0 !important; }}
+.cc-more {{ margin:8px 0 6px; line-height:1.45; }}
+.st-key-cc_map [data-testid="stPlotlyChart"] {{ background:#05090F; }}
+.st-key-cc_side {{ padding:18px 20px 16px !important; gap:.6rem !important; }}
+.cc-side {{ padding-left:0; }}
+.cc-mapbar {{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 16px; font-family:{MONO};
+    font-size:.66rem; letter-spacing:.13em; text-transform:uppercase; color:{INK_3}; padding:11px 14px;
+    border-bottom:1px solid {LINE}; background:rgba(255,255,255,.015); }}
+.cc-mapbar b {{ color:{INK}; font-weight:600; }}
+.cc-mapbar .ix {{ color:{ACCENT}; border:1px solid rgba(45,212,191,.35); background:rgba(45,212,191,.07);
+    padding:1px 6px; border-radius:3px; margin-right:8px; font-size:.6rem; }}
+.cc-mapfoot {{ padding:10px 14px 12px; border-top:1px solid {LINE}; background:rgba(255,255,255,.012); }}
+.cc-mapfoot .cc-legend {{ margin:0 0 4px; }} .cc-mapfoot .k {{ color:{INK_3}; font-size:.74rem; line-height:1.45; }}
+.cc-legend b {{ color:{INK}; font-weight:700; margin-left:2px; font-variant-numeric:tabular-nums; }}
+.cc-big {{ margin:10px 0 2px; }}
+.cc-big .num {{ text-shadow: 0 0 42px rgba(239,90,91,.38); }}
+.cc-astrip {{ display:flex; gap:2px; height:10px; margin:16px 0 7px; }}
+.cc-astrip i {{ flex:1; border-radius:1px; opacity:.95; }}
+.cc-akeys {{ display:flex; flex-wrap:wrap; gap:4px 16px; font-family:{MONO}; font-size:.62rem; letter-spacing:.1em;
+    text-transform:uppercase; color:{INK_3}; }}
+.cc-akeys b {{ color:{INK}; font-weight:600; }}
+.cc-trend {{ margin:16px 0 0; padding:10px 0 0; border-top:1px solid {LINE}; }}
+.cc-trend .l {{ display:flex; justify-content:space-between; gap:10px; font-family:{MONO}; font-size:.58rem;
+    letter-spacing:.11em; text-transform:uppercase; color:{INK_3}; margin-bottom:6px; }}
+.cc-spark {{ display:block; width:100%; height:46px; }}
+.cc-reads {{ margin:12px 0 20px; }}
+.cc-grp {{ display:flex; align-items:center; gap:8px; font-family:{MONO}; font-size:.6rem; letter-spacing:.15em;
+    text-transform:uppercase; color:var(--c); margin:12px 0 0; padding-bottom:3px; }}
+.cc-grp b {{ color:{INK}; font-weight:600; }}
+.cc-grp i {{ flex:1; height:1px; background:linear-gradient(90deg, var(--c), transparent); opacity:.35; }}
+.cc-row {{ grid-template-columns:20px 12px minmax(0,1fr) 64px 44px; padding:6px 0; }}
+.cc-row .k {{ font-family:{MONO}; font-size:.64rem; color:{INK_3}; }}
+.cc-row .n small {{ display:block; margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:.7rem; font-variant-numeric:tabular-nums; }}
+.cc-row .bar i {{ background:{INK_3}; }} .cc-row .bar i.h {{ background:{ALERT['High']['text']}; opacity:.7; }}
+.cc-row:hover {{ background:rgba(255,255,255,.025); }}
+.cc-board.scroll .cc-row {{ grid-template-columns:20px 12px minmax(0,1fr) 56px 40px; }}
+.cc-alert {{ display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px 26px; align-items:center;
+    border:1px solid {LINE}; border-left:3px solid var(--c); padding:14px 18px; margin:2px 0 22px; border-radius:3px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--c) 13%, transparent), rgba(255,255,255,.01) 60%); }}
+.cc-alert .nums {{ display:flex; gap:22px; }}
+.cc-alert .nums b {{ display:block; font-size:2rem; line-height:1; font-weight:800; color:var(--c);
+    font-variant-numeric:tabular-nums; letter-spacing:-.03em; }}
+.cc-alert .nums span {{ display:block; margin-top:5px; font-family:{MONO}; font-size:.58rem; letter-spacing:.13em;
+    text-transform:uppercase; color:{INK_3}; white-space:nowrap; }}
+.cc-alert .msg {{ font-size:.87rem; line-height:1.55; }}
+.cc-strip {{ background: linear-gradient(180deg, rgba(255,255,255,.02), rgba(255,255,255,0)); }}
+.cc-strip .v {{ font-size:1.5rem; letter-spacing:-.02em; }}
+.cc-status {{ background: linear-gradient(90deg, rgba(45,212,191,.05), transparent 40%); padding-left:8px; padding-right:8px; }}
+.side-meta {{ border-radius:3px; border-left:2px solid {ACCENT}; background:rgba(255,255,255,.015); }}
+section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a {{ border-radius:3px; }}
+section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a[aria-current="page"] {{
+    box-shadow: inset 2px 0 0 {ACCENT}; background: linear-gradient(90deg, rgba(45,212,191,.14), rgba(45,212,191,.02)); }}
+[data-testid="stSegmentedControl"] button {{ border-radius:3px !important; }}
+@media (max-width: 900px) {{
+    .st-key-cc_side {{ padding:14px 14px 12px !important; }}
+    .cc-alert {{ grid-template-columns:1fr; gap:12px; padding:12px 14px; }}
+    .cc-alert .nums b {{ font-size:1.6rem; }}
+    .cc-row, .cc-board.scroll .cc-row {{ grid-template-columns:18px 12px minmax(0,1fr) 54px 40px; gap:8px; }}
+    .cc-mapbar {{ font-size:.58rem; letter-spacing:.09em; padding:9px 10px; }}
+    .cc-mapfoot {{ padding:9px 10px 10px; }} }}
 </style>
 """
