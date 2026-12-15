@@ -27,12 +27,15 @@ DATA = ROOT / "data"
 
 HORIZONS = [1, 2, 3, 4]
 QUANTILES = {"low": 0.1, "high": 0.9}       # 80% prediction interval
+TARGET_COVERAGE = 0.8
 SEED = 42
 
 LGB_PARAMS = dict(
     n_estimators=600, learning_rate=0.03, num_leaves=31, min_child_samples=40,
     subsample=0.8, subsample_freq=1, colsample_bytree=0.8, reg_lambda=1.0,
     random_state=SEED, verbose=-1,
+    # Same results on every run (multi-threaded training is otherwise not bit-for-bit repeatable)
+    deterministic=True, force_row_wise=True,
 )
 
 
@@ -40,9 +43,24 @@ LGB_PARAMS = dict(
 # Loading
 # ---------------------------------------------------------------------------
 
-def load_cases(path: Path = DATA / "dengue_weekly.csv") -> pd.DataFrame:
-    """Weekly cases as a complete district x week panel (long format)."""
+def load_exclusions(path: Path = DATA / "quality_exclusions.csv") -> pd.DataFrame:
+    """Weeks judged to be reporting problems (with the reason). Empty if the file is missing."""
+    if not path.exists():
+        return pd.DataFrame({"week_start": pd.to_datetime([]), "reason": []})
+    return pd.read_csv(path, parse_dates=["week_start"])
+
+
+def load_cases(path: Path = DATA / "dengue_weekly.csv",
+               exclusions: Path | None = DATA / "quality_exclusions.csv") -> pd.DataFrame:
+    """
+    Weekly cases as a complete district x week panel (long format).
+
+    Weeks listed in data/quality_exclusions.csv are treated as missing: inside the series they
+    are interpolated like any other short gap; at the end of the series they are simply dropped.
+    """
     df = pd.read_csv(path, parse_dates=["week_start"])
+    if exclusions is not None:
+        df = df[~df.week_start.isin(load_exclusions(exclusions).week_start)]
     wide = df.pivot(index="week_start", columns="district", values="cases")
     full_index = pd.date_range(wide.index.min(), wide.index.max(), freq="7D")
     wide = wide.reindex(full_index)
@@ -62,11 +80,15 @@ def load_weather(path: Path = DATA / "weather_daily.csv", weeks: pd.DatetimeInde
         weeks = pd.date_range("2006-12-23", w.date.max(), freq="7D")
     # Assign each day to the case week that contains it: [week_start, week_start + 6 days]
     pos = np.searchsorted(weeks.values, w.date.values, side="right") - 1
-    w = w[pos >= 0].assign(week_start=weeks[pos[pos >= 0]])
+    ok = pos >= 0
+    w = w[ok].assign(week_start=weeks[pos[ok]])
+    # Days after the last case week would otherwise pile into that week; keep only its own 7 days
+    w = w[w.date < w.week_start + pd.Timedelta(days=7)]
     weekly = (w.groupby(["district", "week_start"])
                .agg(rain_mm=("rain_mm", "sum"), temp_c=("temp_c", "mean"),
-                    humidity_pct=("humidity_pct", "mean"), days=("date", "size"))
+                    humidity_pct=("humidity_pct", "mean"), days=("rain_mm", "count"))
                .reset_index())
+    # Keep only weeks with all 7 days present (NASA POWER leaves the most recent days empty)
     return weekly[weekly.days == 7].drop(columns="days")
 
 
@@ -211,9 +233,38 @@ def score(results: pd.DataFrame, cols=("point", "naive", "mean4", "seasonal_naiv
     return pd.DataFrame(err).groupby(results[by]).mean()
 
 
-def interval_coverage(results: pd.DataFrame) -> float:
-    inside = (results["target_cases"] >= results["low"]) & (results["target_cases"] <= results["high"])
+def interval_coverage(results: pd.DataFrame, low="low", high="high") -> float:
+    inside = (results["target_cases"] >= results[low]) & (results["target_cases"] <= results[high])
     return float(inside.mean())
+
+
+# ---------------------------------------------------------------------------
+# Interval calibration
+# ---------------------------------------------------------------------------
+
+def widen(point, low, high, k: float):
+    """
+    Stretch an interval around the point forecast by factor k on the log scale
+    (k = 1 leaves it unchanged). Returns (low, high).
+    """
+    lp = np.log1p(point)
+    new_low = np.expm1(lp - k * (lp - np.log1p(low)))
+    new_high = np.expm1(lp + k * (np.log1p(high) - lp))
+    return np.clip(new_low, 0, None), new_high
+
+
+def calibration_factor(results: pd.DataFrame, target: float = TARGET_COVERAGE,
+                       grid=np.round(np.arange(1.0, 3.01, 0.05), 2)) -> float:
+    """
+    Smallest stretch factor k for which the interval covers at least `target` of the outcomes.
+    Used on VALIDATION years only (a split-conformal-style correction), then applied unchanged
+    to the test years and to live forecasts.
+    """
+    for k in grid:
+        lo, hi = widen(results["point"], results["low"], results["high"], k)
+        if ((results["target_cases"] >= lo) & (results["target_cases"] <= hi)).mean() >= target:
+            return float(k)
+    return float(grid[-1])
 
 
 # ---------------------------------------------------------------------------
@@ -234,11 +285,10 @@ def channel_table(panel: pd.DataFrame, years: int = 5) -> pd.DataFrame:
     typical = np.full_like(arr, np.nan)
     upper = np.full_like(arr, np.nan)
     offsets = [52 * k + j for k in range(1, years + 1) for j in range(-2, 3)]
-    for i in range(52 * years + 2, n + 52):           # also allows future weeks (i >= n)
-        if i < n:
-            past = np.stack([arr[i - o] for o in offsets])
-            typical[i] = np.nanmedian(past, axis=0)
-            upper[i] = np.nanpercentile(past, 75, axis=0)
+    for i in range(52 * years + 2, n):                # future weeks: see channel_for_week
+        past = np.stack([arr[i - o] for o in offsets])
+        typical[i] = np.nanmedian(past, axis=0)
+        upper[i] = np.nanpercentile(past, 75, axis=0)
     out = pd.DataFrame({
         "week_start": np.repeat(wide.index.values, wide.shape[1]),
         "district": np.tile(wide.columns.values, len(wide)),
@@ -272,6 +322,18 @@ def alert_value(point, high, a: float):
     return np.expm1(lp + a * (lh - lp))
 
 
+def choose_alert_a(f1_by_a: dict) -> float:
+    """
+    Pick the alert setting `a` from validation F1 scores. F1 is noisy from one grid point to the
+    next, so each value is averaged with its neighbours first; this keeps the choice stable when
+    the models change very slightly (e.g. a different library version).
+    """
+    grid = sorted(f1_by_a)
+    f1 = np.array([f1_by_a[a] for a in grid])
+    smooth = np.convolve(np.pad(f1, 1, mode="edge"), np.ones(3) / 3, mode="valid")
+    return float(grid[int(np.argmax(smooth))])
+
+
 def alert_level(point: float, alert_val: float, upper: float) -> str:
     """High = central forecast clearly above the usual level; Elevated = a rise is likely."""
     if np.isnan(upper):
@@ -281,3 +343,11 @@ def alert_level(point: float, alert_val: float, upper: float) -> str:
     if alert_val > upper:
         return "Elevated"
     return "Normal"
+
+
+def alert_levels(point, alert_val, upper) -> np.ndarray:
+    """Vectorised `alert_level` for whole columns."""
+    point, alert_val, upper = (np.asarray(x, dtype=float) for x in (point, alert_val, upper))
+    return np.select(
+        [np.isnan(upper), point > np.maximum(upper * 1.5, upper + 10), alert_val > upper],
+        ["Unknown", "High", "Elevated"], default="Normal")
