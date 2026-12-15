@@ -8,6 +8,16 @@ in an interactive Streamlit dashboard.
 On the 2022–2025 backtest the model's error is **5–14% lower than a naive "same as this week" forecast**,
 with the gain growing with the horizon.
 
+<p align="center">
+  <a href="https://sri-lanka-dengue-intelligence.streamlit.app"><img src="https://img.shields.io/badge/Live%20demo-Open%20the%20dashboard-2DD4BF?style=for-the-badge&logo=streamlit&logoColor=white&labelColor=0E1729" alt="Live demo: open the dashboard"></a>
+</p>
+
+<p align="center">
+  <sub>Hosted free on <a href="https://streamlit.io/cloud">Streamlit Community Cloud</a>. If nobody has opened it for a while
+  the app goes to sleep: click the wake-up button and give it about a minute to start.<br>
+  Data runs to the week of 8 Aug 2026, so its forecasts are a past outlook, not a current one (see <a href="#limitations">Limitations</a>).</sub>
+</p>
+
 ![Overview page](images/app_overview.png)
 
 ---
@@ -242,7 +252,8 @@ Colombo's 4-week error is 58 vs 67 for naive:
 
 ## Run it
 
-Python 3.11.
+To just use the dashboard, open the [live demo](https://sri-lanka-dengue-intelligence.streamlit.app)
+(Streamlit Community Cloud; it may take about a minute to wake up). To run it yourself, use Python 3.11.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
